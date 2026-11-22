@@ -1,0 +1,176 @@
+Panels:
+- Class: rviz_common/Displays
+  Name: Displays
+- Class: rviz_common/Tool Properties
+  Name: Tool Properties
+Visualization Manager:
+  Class: ''
+  Displays:
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Competition field and directions
+    Enabled: true
+    Topic:
+      Value: /field_view/field
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Depth: 1
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Car footprint and FRONT
+    Enabled: true
+    Topic:
+      Value: /field_view/car
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Depth: 5
+  - Class: rviz_default_plugins/Grid
+    Name: Grid
+    Enabled: true
+    Cell Size: 1
+    Plane Cell Count: 20
+    Color: 100; 110; 125
+    Alpha: 0.5
+    Reference Frame: <Fixed Frame>
+  - Class: rviz_default_plugins/Pose
+    Name: Car pose
+    Enabled: true
+    Color: 50; 200; 255
+    Shape: Arrow
+    Shaft Length: 0.5
+    Shaft Radius: 0.06
+    Head Length: 0.2
+    Head Radius: 0.12
+    Topic:
+      Value: /pure_pursuit/pose
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Depth: 5
+  - Class: rviz_default_plugins/Path
+    Name: Planned path
+    Enabled: true
+    Color: 255; 180; 50
+    Line Style: Lines
+    Line Width: 0.05
+    Pose Style: None
+    Buffer Length: 1
+    Offset:
+      X: 0
+      Y: 0
+      Z: 0.2
+    Topic:
+      Value: /pure_pursuit/path
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Depth: 1
+  - Class: rviz_default_plugins/PointStamped
+    Name: Lookahead target
+    Enabled: true
+    Color: 80; 255; 100
+    Radius: 0.1
+    History Length: 1
+    Topic:
+      Value: /pure_pursuit/target
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Depth: 5
+  - Class: rviz_default_plugins/PointCloud2
+    Name: GLIM global point map
+    Enabled: true
+    Topic:
+      Value: /glim_rosnode/map
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Depth: 1
+    Size (m): 0.03
+    Style: Flat Squares
+    Color Transformer: AxisColor
+    Axis: Z
+    Decay Time: 0
+    Use Fixed Frame: true
+  - Class: rviz_default_plugins/PointCloud2
+    Name: GLIM live aligned scans
+    Enabled: true
+    Topic:
+      Value: /glim_rosnode/aligned_points_corrected
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Depth: 5
+    Size (m): 0.025
+    Style: Flat Squares
+    Color Transformer: AxisColor
+    Axis: Z
+    Decay Time: 3
+    Use Fixed Frame: true
+  - Class: rviz_default_plugins/Path
+    Name: GLIM trajectory (magenta)
+    Enabled: true
+    Topic:
+      Value: /localization/glim_path
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Depth: 1
+    Color: 255; 80; 220
+    Line Style: Lines
+    Line Width: 0.045
+    Pose Style: None
+    Buffer Length: 1
+  - Class: rviz_default_plugins/Path
+    Name: Gazebo truth trajectory (green)
+    Enabled: true
+    Topic:
+      Value: /localization/truth_path
+      Reliability Policy: Reliable
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Depth: 1
+    Color: 50; 255; 100
+    Line Style: Lines
+    Line Width: 0.025
+    Pose Style: None
+    Buffer Length: 1
+  - Class: rviz_default_plugins/Marker
+    Name: Localization error
+    Enabled: true
+    Topic:
+      Value: /localization/metrics_text
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Depth: 5
+  Global Options:
+    Fixed Frame: nuwa_field
+    Background Color: 35; 40; 48
+    Frame Rate: 30
+  Name: root
+  Tools:
+  - Class: rviz_default_plugins/MoveCamera
+  - Class: rviz_default_plugins/Select
+  - Class: rviz_default_plugins/SetGoal
+    Topic:
+      Value: /goal_pose
+      Reliability Policy: Reliable
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Depth: 5
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Target Frame: <Fixed Frame>
+      Scale: 30
+      X: 0
+      Y: 0
+      Angle: 0
+Window Geometry:
+  Width: 1200
+  Height: 850

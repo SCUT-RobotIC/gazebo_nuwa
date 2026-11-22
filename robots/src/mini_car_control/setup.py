@@ -15,11 +15,15 @@ setup(
     zip_safe=True,
     maintainer='wyq',
     maintainer_email='wyq@todo.todo',
-    description='TODO: Package description',
+    description='Swerve control, Pure Pursuit tracking and GLIM integration',
     license='TODO: License declaration',
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
+            'localization_monitor = mini_car_control.localization_monitor:main',
+            'field_view = mini_car_control.field_view:main',
+            'pure_pursuit = mini_car_control.pure_pursuit:main',
+            'publish_path = mini_car_control.publish_path:main',
             'swerve_controller = mini_car_control.swerve_controller:main',
             'teleop_wasd = mini_car_control.teleop_wasd:main',
             'tower_check = mini_car_control.tower_check:main',

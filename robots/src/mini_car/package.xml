@@ -3,7 +3,7 @@
 <package format="3">
   <name>mini_car</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Four-wheel swerve robot model, simulated sensors and Gazebo launch files.</description>
   <maintainer email="wyq@todo.todo">wyq</maintainer>
   <license>Apache-2.0</license>
 

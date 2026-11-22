@@ -74,4 +74,9 @@ def generate_launch_description():
                 {'use_sim_time': True},
             ],
         ),
+        Node(
+            package='mini_car_control', executable='localization_monitor',
+            output='screen', parameters=[{'use_sim_time': True,
+                'output_dir': os.path.join(_HERE, '..', 'outputs', 'localization')}],
+        ),
     ])

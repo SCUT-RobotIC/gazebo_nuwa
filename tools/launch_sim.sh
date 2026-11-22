@@ -7,5 +7,6 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 source "$HERE/env.sh"
+source "$HERE/sim_guard.sh"
 
-exec ros2 launch "$HOME/work/nuwa_sim/robots/src/mini_car/launch/mini_car.launch.py" "$@"
+exec ros2 launch "$NUWA_ROOT/robots/src/mini_car/launch/mini_car.launch.py" "$@"

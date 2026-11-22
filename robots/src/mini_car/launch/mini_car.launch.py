@@ -19,7 +19,7 @@ from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
                             SetEnvironmentVariable)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, LaunchConfiguration
+from launch.substitutions import Command, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from ament_index_python.packages import get_package_share_directory
@@ -82,6 +82,7 @@ def generate_launch_description():
     spawn_yaw = LaunchConfiguration('spawn_yaw')
 
     args = [
+        DeclareLaunchArgument('gui', default_value='true', description='是否打开 Gazebo 图形界面'),
         # ---------- 世界文件（可换）----------
         # 为什么要做成参数：跑建图/定位（GLIM 这类 LIO）要用 【带围墙】 的世界，
         # 因为原场地 11x11 m、围栏只有 80 mm 高，雷达 55 个垂直圈里有 41 圈
@@ -143,7 +144,8 @@ def generate_launch_description():
             #   加了 --with-room 生成带墙的世界也白搭 ✗
             #   gz_args 接受【substitution 列表】，LaunchConfiguration 会在
             #   启动时展开成用户传的值 ✓
-            launch_arguments={'gz_args': [LaunchConfiguration('world'), ' -r']}.items(),
+            launch_arguments={'gz_args': [LaunchConfiguration('world'), PythonExpression([
+                "' -r' if '", LaunchConfiguration('gui'), "' == 'true' else ' -s -r'"])]}.items(),
         ),
 
         # ---------- ② 告诉 ROS 机器人长什么样 ----------

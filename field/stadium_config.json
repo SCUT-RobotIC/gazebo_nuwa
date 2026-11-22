@@ -1,0 +1,14 @@
+{
+  "length": 32.0,
+  "width": 28.0,
+  "height": 8.0,
+  "wall_thickness": 0.25,
+  "stand_inner": 8.2,
+  "stand_steps": 4,
+  "stand_step_depth": 0.7,
+  "stand_step_height": 0.35,
+  "floor_top": -0.06,
+  "wall_color": "0.72 0.76 0.82 1",
+  "stand_color": "0.22 0.36 0.56 1",
+  "floor_color": "0.30 0.33 0.36 1"
+}

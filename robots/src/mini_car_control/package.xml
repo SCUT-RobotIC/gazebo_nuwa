@@ -3,9 +3,18 @@
 <package format="3">
   <name>mini_car_control</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Swerve control, Pure Pursuit tracking, field visualization and GLIM integration.</description>
   <maintainer email="wyq@todo.todo">wyq</maintainer>
   <license>TODO: License declaration</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
