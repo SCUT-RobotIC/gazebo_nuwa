@@ -49,6 +49,18 @@ geometry:
   robot_radius: 0.48        # 车的包围圆半径（作业点都是按它算的）
   work_distance: 1.061      # 作业点到建塔处中心的距离（8 处统一）
 
+  # ── 自适应扇区/容差（tower_check 节点参数的默认值）──
+  # 每个 spot 可选写 sigma_xy（塔基）/ sigma_xy_mid（中段）覆盖，
+  # 单位米，表示“方块中心可能偏离建塔处中心”的圆半径（摆放+累积建造偏差）。
+  adaptive_sector: true
+  sigma_xy_base: 0.10
+  sigma_xy_mid: 0.15
+  bearing_sigma_deg: 2.0
+  half_width_min_deg: 3.0
+  half_width_max_deg: 35.0
+  dist_tol_min: 0.12
+  dist_tol_max: 0.40
+
 red:
   origin_field: [5.5, -5.5]      # 己方启动区在场地角上的角
   count: 8

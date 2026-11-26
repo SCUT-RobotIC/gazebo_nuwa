@@ -286,7 +286,7 @@
     </plugin>
   </gazebo>
 
-  <!-- ============ 两台 2D 雷达（思岚 C1）============
+  <!-- ============ 两台 2D 雷达（WLR-716-Mini）============
        一台不够：只有台面上方 0.60 m 那一圈时，只能切到【中段】
          （塔基 0.00~0.35 / 中段 0.35~0.70）→ 空位和只有塔基分不出来 ✗
        两台分高度切两条带：
@@ -294,6 +294,10 @@
          low   台面上方 0.175 m  → 切【塔基】正中间
          high  台面上方 0.560 m  → 切【中段】；车在 L1 时还正好切到
                                    L2 塔基（L2 台面 0.90，塔基 0.90~1.25）
+
+       WLR-716-Mini: 270° 视场（±135°），有 90° 盲区；不是 C1 的 360°/190°。
+       仿真按 270° 建模；如果实车把盲区放在正后方，low 的前向覆盖是
+       ±135°，比旧 C1 的 ±95° 更大，但 high 不再全向覆盖。
          高度都以【车所在的台面】为基准，base_link 在台面上方 0.30：
              low  base_link 系 −0.125  →  0.30−0.125 = 0.175 ✓
              high base_link 系 +0.260  →  0.30+0.260 = 0.560 ✓
@@ -301,11 +305,12 @@
        为什么 low 装在车头前伸 0.42 m，不装在车体中间：
          0.175 m 比车壳底面（台面上方 0.05）高，但仍在 0.5 m 高的车壳内部 ✗
          放在车体里，射线先打到自己 → 全是假回波
-         前伸到 x=+0.42（车壳前沿 0.35）后，车头前方 ±95° 是干净的 ✓
-         后方被车身挡住，算法里对 low 只看前方视场 ✓
+         前伸到 x=+0.42（车壳前沿 0.35）后，车头前方干净；但 WLR 的
+         270° 会看到侧后方，算法必须用近场门限/FOV 裁剪掉车体回波 ✓
 
        为什么 high 装在车顶正中：
-         检测点要一次扫完同层 4 个建塔处 → 必须 360° 无遮挡 ✓
+         检测点希望一次扫完同层建塔处；WLR 只有 270°，90° 盲区要
+         通过车头朝向/第二次扫描补盲，不能假设全向 ✓
          车顶面在 base_link +0.25，雷达本体 60 mm 高；
          射线平面放在 +0.26（只比车顶高 1 cm，避开自己的碰撞箱），
          本体下沿会嵌进车顶 2 cm —— 只是外观，真实安装加个小垫片即可 ✓
@@ -317,7 +322,7 @@
   <link name="lidar_low_link">
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.0325" length="0.060"/></geometry>
+      <geometry><cylinder radius="0.0275" length="0.0725"/></geometry>
       <material name="lidar_dark"><color rgba="0.08 0.08 0.09 1.0"/></material>
     </visual>
     <!-- 故意不加 <collision>：外壳不参与物理，也别挡自己的雷达 ✓ -->
@@ -331,7 +336,7 @@
   <link name="lidar_high_link">
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.0325" length="0.060"/></geometry>
+      <geometry><cylinder radius="0.0275" length="0.0725"/></geometry>
       <material name="lidar_dark"><color rgba="0.08 0.08 0.09 1.0"/></material>
     </visual>
   </link>
@@ -346,18 +351,18 @@
       <!-- ⚠ 和 lidar_low_joint 的 <origin> 一致；
            也和 launch 里 base_link→…/lidar_low 的静态 TF 一致 ✗ 三处必须同步 -->
       <pose>0.42 0 -0.125 0 0 0</pose>
-      <update_rate>10</update_rate>          <!-- C1 典型 10 Hz -->
+      <update_rate>25</update_rate>         <!-- WLR 15/25 Hz，这里取 25 -->
       <lidar>
         <scan>
           <horizontal>
-            <samples>500</samples>           <!-- 360° / 0.72° 角分辨率 -->
-            <min_angle>-3.14159</min_angle>
-            <max_angle>3.14159</max_angle>
+            <samples>1080</samples>          <!-- 270° / 0.25°（25 Hz 档） -->
+            <min_angle>-2.356194</min_angle>
+            <max_angle>2.356194</max_angle>
           </horizontal>
         </scan>
         <range>
-          <min>0.05</min>                    <!-- C1 盲区 5 cm -->
-          <max>12.0</max>                    <!-- C1 对白墙 12 m -->
+          <min>0.05</min>                    <!-- WLR 最小 5 cm -->
+          <max>25.0</max>                    <!-- 10% 反射率约 15 m；保守取 25 -->
         </range>
       </lidar>
       <!-- 不写 <topic> 的话名字是
@@ -374,18 +379,18 @@
       <!-- ⚠ 和 lidar_high_joint 的 <origin> 一致；
            也和 launch 里 base_link→…/lidar_high 的静态 TF 一致 -->
       <pose>0 0 0.26 0 0 0</pose>
-      <update_rate>10</update_rate>
+      <update_rate>25</update_rate>
       <lidar>
         <scan>
           <horizontal>
-            <samples>500</samples>
-            <min_angle>-3.14159</min_angle>
-            <max_angle>3.14159</max_angle>
+            <samples>1080</samples>
+            <min_angle>-2.356194</min_angle>
+            <max_angle>2.356194</max_angle>
           </horizontal>
         </scan>
         <range>
           <min>0.05</min>
-          <max>12.0</max>
+          <max>25.0</max>
         </range>
       </lidar>
       <topic>scan_high</topic>

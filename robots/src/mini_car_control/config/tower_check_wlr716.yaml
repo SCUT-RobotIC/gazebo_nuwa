@@ -1,0 +1,47 @@
+# tower_check 的 WLR-716-Mini 参数示例
+#
+# 用法（在 rc_2027_r2_ws 里 build 后）:
+#   ros2 launch mini_car_control tower_check_wlr716.launch.py team:=red
+# 或者：
+#   ros2 run mini_car_control tower_check --ros-args \
+#     --params-file <本文件>
+#
+# ⚠ 先把下面四个安装位置改成实车测量值；如果 TF 已经发布
+#   base_link -> wlr_low_link / wlr_high_link，tower_check 会优先用 TF，
+#   这里的 x/y/dz 只是 TF 还没起来时的兜底值。
+tower_check:
+  ros__parameters:
+    team: red
+    low_topic: /scan_low
+    high_topic: /scan_high
+
+    # WLR-716-Mini 是 270° 视场（±135°）。两台雷达都按 270° 配；
+    # 如果驱动/安装只用了其中一段，按实际有效半角改小。
+    low_fov_deg: 270.0
+    high_fov_deg: 270.0
+
+    # 只统计实际视场内的回波；不要把车壳/支架回波算进目标扇区。
+    clip_count_to_fov: true
+    # WLR 近距离自回波门限（塔面在正常作业点约 0.7~1.0 m，不受影响）。
+    min_return_range: 0.25
+
+    # WLR 270°/811 点约 0.33°/点；扇区点数比 C1 500 线多，门限从 3 提到 6。
+    # 实车如果仍有近位误报，优先调大 min_return_range，不要只靠 min_points。
+    min_points: 6
+
+    # 安装位置（base_link 系；单位 m）。改这里时同步改实车 URDF/TF。
+    low_x: 0.42
+    low_y: 0.0
+    low_dz: -0.125
+    high_x: 0.0
+    high_y: 0.0
+    high_dz: 0.26
+
+    # 车体/层高。不同底盘要按实车改。
+    base_link_h: 0.30
+    up_level_dz: 0.30
+    max_scan_age: 0.6
+
+    # 建塔处配置默认从 mini_car_control/config/tower_spots.yaml 读；
+    # 如果 rc_2027_r2_ws 里用另一份坐标表，取消下面注释并写绝对路径：
+    # spots_file: /home/robot/rc_2027_r2_ws/src/mini_car_control/config/tower_spots.yaml

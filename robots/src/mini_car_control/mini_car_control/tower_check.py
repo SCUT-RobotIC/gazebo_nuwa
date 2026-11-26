@@ -8,8 +8,18 @@
     ros2 run mini_car_control tower_check --ros-args -p team:=red \
       -p log_every:=10 \
       -p only_spots:=L1_W_M,L1_E_M,L2_SW,L2_SE,L2_NW,L2_NE
+
+自适应扇区/容差
+    adaptive_sector=True（默认）：
+        half = atan((0.247 + sigma) / d) + bearing_sigma
+        tol  = 0.072 + sigma + 0.02
+        sigma 按建塔处/层取：spot.sigma_xy（塔基）/ spot.sigma_xy_mid（中段），
+        没写就用参数 sigma_xy_base / sigma_xy_mid。
+    adaptive_sector=False：退回固定 half_width_deg / dist_tol。
+    日志里每处会显示实际用的 [±half°, tol]。
 """
 
+import json
 import math
 import os
 import time
@@ -26,7 +36,27 @@ import tf2_ros
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(os.path.dirname(
             os.path.dirname(os.path.dirname(_HERE))))
-DEFAULT_SPOTS = os.path.join(_ROOT, 'robots/src/mini_car/config/tower_spots.yaml')
+
+
+def _default_spots():
+    """优先用已安装包里的配置，源码直跑时回退到旧仓库路径。
+
+    rc_2027_r2_ws 里 mini_car 可能不是同一个包，甚至没有 Gazebo 的
+    mini_car 包；把 tower_spots.yaml 一起装进 mini_car_control 才是
+    可搬运的。显式 -p spots_file:=... 仍然优先。
+    """
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        p = os.path.join(get_package_share_directory('mini_car_control'),
+                         'config', 'tower_spots.yaml')
+        if os.path.exists(p):
+            return p
+    except Exception:
+        pass
+    return os.path.join(_ROOT, 'robots/src/mini_car/config/tower_spots.yaml')
+
+
+DEFAULT_SPOTS = _default_spots()
 
 # 状态取值。前三个是【确定的】，后两个是【没看清】。
 EMPTY, BASE, FULL, UNKNOWN, NA = '空', '塔基', '满', '未知', '—'
@@ -53,7 +83,8 @@ class Observation:
     """
 
     def __init__(self, seen, cnt=0, near=None, closer=None,
-                 height=True, fov=True, face=None):
+                 height=True, fov=True, face=None, half_deg=None, tol=None,
+                 source=None):
         self.seen = seen
         self.cnt = cnt
         self.near = near
@@ -61,6 +92,9 @@ class Observation:
         self.height = height        # 传感器高度落在这条带里吗
         self.fov = fov              # 方位在雷达有效视场内吗
         self.face = face            # 按【方块摆正】算的期望近面距离（精度测试用）
+        self.half_deg = half_deg    # 实际使用的扇区半宽（度）
+        self.tol = tol              # 实际使用的距离容差（米）
+        self.source = source        # 这条观测来自 low / high
 
 
 class TowerCheck(Node):
@@ -95,20 +129,56 @@ class TowerCheck(Node):
         self.declare_parameter('high_y', 0.0)
         self.declare_parameter('high_dz', 0.26)
 
-        # 低雷达装车头，只有前方干净；后方被自己的车壳挡 → 不判
-        # 真机上前伸支架的切线约 ±101°，留点余量取 ±95°
-        self.declare_parameter('low_fov_deg', 190.0)
+        # 低/高雷达有效视场（半角 = 参数/2）。
+        # 当前硬件 WLR-716-Mini: 270°（±135°），两台都按 270 配。
+        # 旧 C1 要显式改回 low=190 / high=360。
+        # 超过这个半角的目标直接判“视场外=未知”，绝不能当成“空”。
+        self.declare_parameter('low_fov_deg', 270.0)
+        self.declare_parameter('high_fov_deg', 270.0)
+        # 统计回波时也逐条裁到视场内。C1 的仿真模型是 360°、真实 low 只有
+        # 190°，不裁会把车体前脸（101~113°）算进目标扇区；WLR 的 270°
+        # 同样要按实际角度裁。旧 C1 可显式关掉。
+        self.declare_parameter('clip_count_to_fov', True)
+        # 近场自回波/车壳门限：小于这个距离的返回不参与“有塔”统计。
+        # WLR 默认 0.25；旧 C1 兼容值 0。
+        self.declare_parameter('min_return_range', 0.25)
 
         # ── 判据 ──
-        self.declare_parameter('half_width_deg', 10.0)  # 扇区半宽
-        self.declare_parameter('dist_tol', 0.20)        # 近侧面距离容差
-        self.declare_parameter('min_points', 3)         # 至少几个回波才算"有"
+        # 点数门限跟雷达线数/角分辨率有关：
+        #   C1 500 线/圈（0.72°/线），±10° 扇区约 28 条射线 → C1 用 3
+        #   WLR-716-Mini 270°/811 点（约 0.33°/点），同样扇区点数约翻倍；
+        #   当前默认 6，误报/漏检需按实车再调。
+        # 固定兜底：adaptive_sector=False 时才用这两个
+        self.declare_parameter('half_width_deg', 10.0)  # 固定扇区半宽
+        self.declare_parameter('dist_tol', 0.20)        # 固定近面距离容差
+        # ── 自适应扇区/容差 ──
+        # 固定 10° 是折中；自适应按距离和中心偏差：
+        #   a     = 方块外接圆半径 = 0.175*sqrt2 ≈ 0.247（旋转不变）
+        #   sigma = 该建塔处/该层的中心偏差圆半径（米）
+        #   half  = atan((a + sigma) / d) + bearing_sigma
+        #   tol   = a*(sqrt2-1) + sigma + 0.02
+        #   （a*(sqrt2-1)≈0.072 是方块旋转 45° 时的近面变化）
+        # sigma 可在 tower_spots.yaml 的 spot 里用
+        #   sigma_xy（塔基）/ sigma_xy_mid（中段）覆盖。
+        self.declare_parameter('adaptive_sector', True)
+        self.declare_parameter('sigma_xy_base', 0.10)
+        self.declare_parameter('sigma_xy_mid', 0.15)
+        self.declare_parameter('bearing_sigma_deg', 2.0)
+        self.declare_parameter('half_width_min_deg', 3.0)
+        self.declare_parameter('half_width_max_deg', 35.0)
+        self.declare_parameter('dist_tol_min', 0.12)
+        self.declare_parameter('dist_tol_max', 0.40)
+        self.declare_parameter('min_points', 6)         # WLR 默认；至少几个回波才算"有"
         self.declare_parameter('band_margin', 0.03)     # 离高度带边缘至少留这么多
         self.declare_parameter('level_tol', 0.15)       # 同层判定容差
         self.declare_parameter('occlusion_check', True)  # 被挡住时报【未知】而非【没有】
         self.declare_parameter('max_scan_age', 0.6)     # 扫描比这老就不用了
         self.declare_parameter('enabled', True)         # 给"走到定点再开"用
         self.declare_parameter('log_every', 20)
+        # 精度测试用：额外发一条 JSON 到 /tower_check/debug，
+        # 带 low/high 各自的原始观测（seen/cnt/near/被挡距离/扇区/容差）。
+        # 正常运行时关掉，不产生额外话题。
+        self.declare_parameter('debug_json', False)
         # 只判指定建塔处，逗号分隔；空 = 全部 8 个。
         # 测 6 个公共位时：
         #   -p only_spots:=L1_W_M,L1_E_M,L2_SW,L2_SE,L2_NW,L2_NE
@@ -131,6 +201,18 @@ class TowerCheck(Node):
                                       [s['name'] for s in self.spots]))
         self.block = float(self.geom['block'])
         self.block_half = self.block / 2.0
+        if self.get_parameter('adaptive_sector').value:
+            self.get_logger().info(
+                '自适应扇区: a=%.3f  sigma_base/mid=%.2f/%.2f  '
+                'bearing_sigma=%.1f°  half=[%.0f,%.0f]°  tol=[%.2f,%.2f]'
+                % (self.block_half * math.sqrt(2.0),
+                   self.get_parameter('sigma_xy_base').value,
+                   self.get_parameter('sigma_xy_mid').value,
+                   self.get_parameter('bearing_sigma_deg').value,
+                   self.get_parameter('half_width_min_deg').value,
+                   self.get_parameter('half_width_max_deg').value,
+                   self.get_parameter('dist_tol_min').value,
+                   self.get_parameter('dist_tol_max').value))
 
         # ── TF（listener 在后台自动收，buffer 里查）──
         self.buffer = tf2_ros.Buffer()
@@ -149,11 +231,24 @@ class TowerCheck(Node):
             lambda m: self.on_scan('high', m), qos_profile_sensor_data)
         self.get_logger().info('低雷达 ← %s   高雷达 ← %s'
                                % (low_topic, high_topic))
+        self.get_logger().info(
+            '雷达判据: low_fov=%.0f° high_fov=%.0f° min_points=%d '
+            'min_return=%.2fm clip_fov=%s'
+            % (self.get_parameter('low_fov_deg').value,
+               self.get_parameter('high_fov_deg').value,
+               self.get_parameter('min_points').value,
+               self.get_parameter('min_return_range').value,
+               self.get_parameter('clip_count_to_fov').value))
 
         self.pub = self.create_publisher(String, '/tower_check/status', 10)
+        self.debug_pub = None
+        if self.get_parameter('debug_json').value:
+            self.debug_pub = self.create_publisher(
+                String, '/tower_check/debug', 10)
 
         self.last_verdicts = None       # 上次的判断结果，用来发现"有变化"
         self.tick = 0
+        self.debug_seq = 0
         self.sensor_poses = {}          # frame_id → (x, y, z, yaw)
         self.sensor_warned = set()
 
@@ -261,6 +356,7 @@ class TowerCheck(Node):
 
         # ── ② 逐个建塔处判断 ──
         verdicts = []
+        debug_spots = []
         for s in self.spots:
             # 建塔处相对车的高差：同层 / 高一层（L2）/ 其它
             dz = s['surface_z'] - surface_z
@@ -270,24 +366,60 @@ class TowerCheck(Node):
                 kind = 'up'
             else:
                 verdicts.append((s['name'], NA, None, None, '不同层/在下方'))
+                debug_spots.append({
+                    'name': s['name'], 'surface_z': s['surface_z'],
+                    'kind': 'na', 'state': NA, 'bands': {}})
                 continue
 
-            # 两条高度带各问两台雷达一遍，再融合
+            # 两条高度带各问两台雷达一遍，再融合。
+            # band_sensors 保留每台雷达的原始观测，debug_json 用来区分
+            # “没看到”到底是高度不覆盖 / 视场外 / 被挡 / 真的无回波。
             obs = {}
+            band_sensors = {}
             for band in ('base', 'mid'):
                 cand = []
+                infos = []
                 for which, msg in (('low', low), ('high', high)):
                     if msg is None or rp[which] is None:
                         continue
-                    cand.append(self.observe(
-                        which, msg, rp[which], s, band))
+                    o = self.observe(which, msg, rp[which], s, band)
+                    cand.append(o)
+                    infos.append(self.obs_debug(which, o))
                 obs[band] = self.pick(cand)
+                band_sensors[band] = infos
 
             state = self.classify(kind, obs['base'], obs['mid'])
             verdicts.append((s['name'], state, obs['base'], obs['mid'], kind))
+            debug_spots.append({
+                'name': s['name'],
+                'surface_z': s['surface_z'],
+                'kind': kind,
+                'state': state,
+                'bands': {
+                    b: {'picked': self.obs_debug('pick', obs[b]),
+                        'sensors': band_sensors[b]}
+                    for b in ('base', 'mid')}})
 
         # ── ③ 输出 ──
         self.pub.publish(String(data=self.report(verdicts, rx, ry, rz)))
+        if self.debug_pub is not None:
+            self.debug_seq += 1
+            self.debug_pub.publish(String(data=json.dumps({
+                'seq': self.debug_seq,
+                'x': rx, 'y': ry, 'z': rz, 'yaw': yaw,
+                'surface_z': surface_z,
+                'low': None if low is None else {
+                    'stamp': low.header.stamp.sec
+                    + low.header.stamp.nanosec * 1e-9,
+                    'age': now - self.scans['low'][1],
+                    'frame': low.header.frame_id},
+                'high': None if high is None else {
+                    'stamp': high.header.stamp.sec
+                    + high.header.stamp.nanosec * 1e-9,
+                    'age': now - self.scans['high'][1],
+                    'frame': high.header.frame_id},
+                'spots': debug_spots,
+            }, ensure_ascii=False)))
 
         self.tick += 1
         key = tuple(v[1] for v in verdicts)
@@ -314,7 +446,7 @@ class TowerCheck(Node):
 
         margin = self.get_parameter('band_margin').value
         if not (lo + margin <= sz <= hi - margin):
-            return Observation(None, height=False)
+            return Observation(None, height=False, source=which)
 
         # 车在 L1、看 L2 时，low 在 L2 台面以下：高度判据已经把它挡掉了 ✓
         # 反过来车在 L2、看 L1 的"下一层"在上面就整条跳过了（kind != same/up）
@@ -326,13 +458,15 @@ class TowerCheck(Node):
         dist_center = math.hypot(dx, dy)
         bearing = norm_angle(math.atan2(dy, dx) - syaw)
 
-        # 低雷达只有前方视场；后方是车壳，不是"没东西" ✗
-        fov = math.radians(self.get_parameter('low_fov_deg').value / 2.0)
-        if which == 'low' and abs(bearing) > fov:
-            return Observation(None, fov=False)
+        # 两台雷达都做视场检查。C1 的 low 是 190°，WLR 两台都是 270°；
+        # high 以前按 360° 写死，换 WLR 后不能把盲区当成“确认没有”。
+        fov_deg = float(self.get_parameter('%s_fov_deg' % which).value)
+        fov = math.radians(fov_deg / 2.0)
+        if 0.0 < fov_deg < 360.0 and abs(bearing) > fov:
+            return Observation(None, fov=False, source=which)
 
         if dist_center <= self.block_half:
-            return Observation(None)       # 已经站在建塔处里了，没法判
+            return Observation(None, source=which)   # 已经站在建塔处里了，没法判
 
         # 方块近侧面：轴对齐的方盒，沿视线方向到表面的距离
         #   正对着看 → a；45° 斜看 → a/max(|ux|,|uy|) = 1.414a
@@ -340,20 +474,61 @@ class TowerCheck(Node):
         ux, uy = dx / dist_center, dy / dist_center
         face = dist_center - self.block_half / max(abs(ux), abs(uy))
 
+        # 扇区/容差：默认自适应；adaptive_sector=False 时用固定值兜底
         half_w = math.radians(self.get_parameter('half_width_deg').value)
         tol = self.get_parameter('dist_tol').value
+        if self.get_parameter('adaptive_sector').value:
+            sigma = self.spot_sigma(spot, band)
+            a = self.block_half * math.sqrt(2.0)      # 方块外接圆半径 0.247
+            half_w = (math.atan2(a + sigma, max(dist_center, 0.15))
+                      + math.radians(
+                          self.get_parameter('bearing_sigma_deg').value))
+            half_w = min(
+                max(half_w,
+                    math.radians(
+                        self.get_parameter('half_width_min_deg').value)),
+                math.radians(
+                    self.get_parameter('half_width_max_deg').value))
+            tol = (self.block_half * (math.sqrt(2.0) - 1.0)
+                   + sigma + 0.02)
+            tol = min(max(tol, self.get_parameter('dist_tol_min').value),
+                      self.get_parameter('dist_tol_max').value)
+
         min_pts = self.get_parameter('min_points').value
         occl = self.get_parameter('occlusion_check').value
+        clip = bool(self.get_parameter('clip_count_to_fov').value)
+        min_return = float(self.get_parameter('min_return_range').value)
 
-        cnt, near, closer = self.count_returns(msg, bearing, half_w, face, tol)
+        cnt, near, closer = self.count_returns(
+            msg, bearing, half_w, face, tol,
+            fov_half=(fov if clip and 0.0 < fov_deg < 360.0 else None),
+            min_range=min_return)
+        half_deg = math.degrees(half_w)
 
         if cnt >= min_pts:
-            return Observation(True, cnt, near, closer, face=face)
+            return Observation(True, cnt, near, closer, face=face,
+                               half_deg=half_deg, tol=tol, source=which)
         if occl and closer is not None:
-            return Observation(None, cnt, near, closer, face=face)
-        return Observation(False, cnt, near, closer, face=face)
+            return Observation(None, cnt, near, closer, face=face,
+                               half_deg=half_deg, tol=tol, source=which)
+        return Observation(False, cnt, near, closer, face=face,
+                           half_deg=half_deg, tol=tol, source=which)
 
-    def count_returns(self, msg, bearing, half_w, dist, tol):
+    def spot_sigma(self, spot, band):
+        """该建塔处/该层的中心偏差圆半径（米）。
+
+        优先用 YAML spot 里的 sigma_xy（塔基）/ sigma_xy_mid（中段），
+        没写就用节点参数 sigma_xy_base / sigma_xy_mid。
+        """
+        if band == 'mid' and 'sigma_xy_mid' in spot:
+            return float(spot['sigma_xy_mid'])
+        if band == 'base' and 'sigma_xy' in spot:
+            return float(spot['sigma_xy'])
+        key = 'sigma_xy_mid' if band == 'mid' else 'sigma_xy_base'
+        return float(self.get_parameter(key).value)
+
+    def count_returns(self, msg, bearing, half_w, dist, tol,
+                      fov_half=None, min_range=0.0):
         """在 [bearing ± half_w] 的扇区里数回波。
 
         返回 (cnt, near, closer)：
@@ -361,8 +536,13 @@ class TowerCheck(Node):
             near   —— 这些点里最近的（只用于日志）
             closer —— 角度在扇区里、但距离【比 dist − tol 更近】的最近距离。
                       返回它 = 中途有东西挡着 → 必须报【未知】，不能报没有 ✗
+
+        fov_half: 只统计扫描角 |a| <= fov_half 的射线。C1 仿真 360° /
+                  实车 190°、WLR 270° 时，必须裁掉视场外的车体回波。
+        min_range: 近场自回波门限，WLR 建议 0.25 m。
         """
         lo, hi = dist - tol, dist + tol
+        rmin = max(float(msg.range_min), float(min_range))
         cnt = 0
         near = None
         closer = None
@@ -370,12 +550,15 @@ class TowerCheck(Node):
             # ① 滤掉无效值：.inf = 这个方向没打到东西
             if not math.isfinite(r):
                 continue
-            if r < msg.range_min or r > msg.range_max:
+            if r < rmin or r > msg.range_max:
                 continue
             # ② 这个点在第几度
             a = msg.angle_min + i * msg.angle_increment
             # ③ 和目标的夹角（归一化后再比，否则跨 ±180° 会漏）
             if abs(norm_angle(a - bearing)) > half_w:
+                continue
+            # ③b 统计扇区不能越过雷达实际视场
+            if fov_half is not None and abs(norm_angle(a)) > fov_half:
                 continue
             # ④ 分类
             if lo <= r <= hi:                   # A：就是它
@@ -462,6 +645,25 @@ class TowerCheck(Node):
             return '-'
         return str(obs.cnt)
 
+    @staticmethod
+    def obs_debug(which, obs):
+        """把一条 Observation 变成可 JSON 化的字典（测精度用）。"""
+        if obs is None:
+            return {'sensor': which, 'seen': None, 'missing': True}
+        return {
+            'sensor': which,
+            'source': obs.source,
+            'seen': obs.seen,
+            'cnt': obs.cnt,
+            'near': obs.near,
+            'closer': obs.closer,
+            'height': obs.height,
+            'fov': obs.fov,
+            'face': obs.face,
+            'half_deg': obs.half_deg,
+            'tol': obs.tol,
+        }
+
     def table(self, verdicts, rx, ry, rz, surface_z, rp):
         """给人看的日志（多行）。"""
         lines = ['车 map(%.3f, %.3f, %.3f)  台面 z=%.3f（%s）'
@@ -500,19 +702,22 @@ class TowerCheck(Node):
             return '高度不覆盖'
         if not obs.fov:
             return '视场外'
+        tail = ''
+        if obs.half_deg is not None:
+            tail = ' [±%.1f°, tol %.2f]' % (obs.half_deg, obs.tol)
         if obs.seen is True:
             if obs.face is None:
-                return '%d 点 / %.3f m' % (obs.cnt, obs.near or 0.0)
-            return '%d 点 / %.3f m（期望 %.3f，差 %+.0f mm）' % (
+                return '%d 点 / %.3f m%s' % (obs.cnt, obs.near or 0.0, tail)
+            return '%d 点 / %.3f m（期望 %.3f，差 %+.0f mm）%s' % (
                 obs.cnt, obs.near, obs.face,
-                (obs.near - obs.face) * 1000.0)
+                (obs.near - obs.face) * 1000.0, tail)
         if obs.seen is False:
             if obs.face is None:
-                return '无回波'
-            return '无回波（期望 %.3f m）' % obs.face
+                return '无回波%s' % tail
+            return '无回波（期望 %.3f m）%s' % (obs.face, tail)
         if obs.face is None:
-            return '被挡 %.3f m' % (obs.closer or 0.0)
-        return '被挡 %.3f m（目标面 %.3f）' % (obs.closer, obs.face)
+            return '被挡 %.3f m%s' % (obs.closer or 0.0, tail)
+        return '被挡 %.3f m（目标面 %.3f）%s' % (obs.closer, obs.face, tail)
 
 
 def main():
