@@ -9,7 +9,9 @@ Gazebo 仿真专用的文件（world、URDF、假雷达桥、传送放块）不�
 
 | 路径 | 作用 |
 |---|---|
-| `robots/src/mini_car_control/mini_car_control/tower_check.py` | **核心**：订阅两路 `LaserScan`，做高度带/扇区/回波判定，发布 `/tower_check/status` |
+| `robots/src/nuwa_interfaces/msg/TowerStatus.msg` | 8 个建塔处的结构化状态消息（0/1/2/9） |
+| `robots/src/nuwa_interfaces/` | 消息包：CMakeLists/package.xml |
+| `robots/src/mini_car_control/mini_car_control/tower_check.py` | **核心**：订阅两路 `LaserScan`，做高度带/扇区/回波判定，发布 `/tower_check/status` 和 `/tower_status` |
 | `robots/src/mini_car_control/config/tower_check_wlr716.yaml` | WLR-716-Mini 参数：270° FOV、近场门限、`min_points=6`、安装位姿 |
 | `robots/src/mini_car_control/config/tower_spots.yaml` | 建塔处坐标、检测点、作业点、自适应扇区默认值 |
 | `robots/src/mini_car_control/launch/tower_check_wlr716.launch.py` | 启动 `tower_check` 并加载 WLR 参数 |
@@ -125,6 +127,29 @@ min_points: 6
 - **min_points=6**：WLR 270°/811 点约 0.33°/点，比 C1 500 线密；先用 6，
   实车按误报/漏检调。不要只靠调高它，近位误报优先靠距离门限。
 
+### 3.4 TowerStatus 结构化消息
+
+`tower_check` 同时发布：
+
+| 话题 | 类型 | 用途 |
+|---|---|---|
+| `/tower_check/status` | `std_msgs/String` | 旧接口，`br_mission` 还在用 |
+| `/tower_status` | `nuwa_interfaces/msg/TowerStatus` | 新状态感知接口 |
+
+`TowerStatus`：
+
+```text
+std_msgs/Header header
+uint8 team          # 0=红, 1=蓝
+uint32 seq
+uint8[8] state      # index=0..7: 0=空, 1=塔基, 2=塔基+中段, 9=未知
+```
+
+- `state` 的下标就是建塔处编号；每个 spot 在 YAML 里有 `id`。
+- `only_spots` 只筛部分位置时，没参与判断的 id 保持 `9`，不会误写成空。
+- `team` 只用来说明 0/1 私有位的归属；2–7 公共位两边一致。
+- 如果 `nuwa_interfaces` 没 build/source，节点会只发旧 String 并打印警告。
+
 ## 4. 拷贝到 rc_2027_r2_ws
 
 假设远端工作空间是：
@@ -138,22 +163,27 @@ min_points: 6
 
 ```bash
 cd ~/rc_2027_r2_ws
-mkdir -p src
+mkdir -p src/interface src/perception
+rsync -a --exclude '__pycache__' \
+  /path/to/gazebo_nuwa/robots/src/nuwa_interfaces \
+  src/interface/
 rsync -a --exclude '__pycache__' \
   /path/to/gazebo_nuwa/robots/src/mini_car_control \
-  src/
+  src/perception/
 ```
 
 然后：
 
 ```bash
 source /opt/ros/humble/setup.bash
-colcon build --packages-select mini_car_control --symlink-install
+# 先 build 消息包；mini_car_control 会 import nuwa_interfaces
+colcon build --packages-select nuwa_interfaces mini_car_control --symlink-install
 source install/setup.bash
 ```
 
 `tower_spots.yaml` 已经一起打进 `mini_car_control/config/`，不再依赖
-`robots/src/mini_car/` 这个 Gazebo 包。要换坐标表时用：
+`robots/src/mini_car/` 这个 Gazebo 包。每个 spot 现在有 `id: 0..7`，
+`TowerStatus.state` 就按这个 id 填。要换坐标表时用：
 
 ```bash
 -p spots_file:=/absolute/path/to/tower_spots.yaml
@@ -173,8 +203,10 @@ ros2 run tf2_ros tf2_echo base_link wlr_low_link
 # 3) 启动检测（team 按红/蓝改）
 ros2 launch mini_car_control tower_check_wlr716.launch.py team:=red
 
-# 4) 看状态
+# 4) 看旧字符串状态和新的结构化状态
 ros2 topic echo /tower_check/status
+ros2 topic echo /tower_status
+ros2 interface show nuwa_interfaces/msg/TowerStatus
 ```
 
 如果日志第一行不是 `tower_check v3（双雷达）`，或者订阅的不是
@@ -182,9 +214,9 @@ ros2 topic echo /tower_check/status
 
 ## 6. 当前未做的适配
 
-- `/tower_check/status` 目前仍是 `std_msgs/String`，方便兼容旧
-  `br_mission`；之前讨论的 `TowerStatus.msg`（8 个 ID + 0/1/2/9 状态）
-  还没有落成接口包。
+- `/tower_check/status` 仍保留 `std_msgs/String`，方便兼容旧
+  `br_mission`；`/tower_status` 已新增
+  `nuwa_interfaces/msg/TowerStatus`（8 个 ID + 0/1/2/9 状态）。
 - `br_mission.py` 没有搬成实车导航/机械臂接口；它只是仿真决策骨架。
 - WLR 驱动本身不在本仓库；远端需要已有 `vanjee_driver` 或对应驱动。
 - 实车安装位置、朝向、盲区方向必须实测后改 TF 和 YAML。

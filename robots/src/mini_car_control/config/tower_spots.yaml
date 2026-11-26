@@ -69,6 +69,7 @@ red:
     L2: {x:   -5.500, y:    4.600, yaw_deg: 0.0}
   spots:
     - name: L1_W_S
+      id: 1
       desc: L1 西侧·南
       owner: 红私有
       layer: L1
@@ -77,6 +78,7 @@ red:
       y:    2.750
       work: {x:   -7.500, y:    3.500, yaw_deg: -135.0}   # 作业点：车头正对建塔处
     - name: L1_W_M
+      id: 3
       desc: L1 西侧·中
       owner: 公共
       layer: L1
@@ -85,6 +87,7 @@ red:
       y:    5.500
       work: {x:   -7.500, y:    4.750, yaw_deg:  135.0}   # 作业点：车头正对建塔处
     - name: L1_E_S
+      id: 0
       desc: L1 东侧·南
       owner: 红私有
       layer: L1
@@ -93,6 +96,7 @@ red:
       y:    2.750
       work: {x:   -3.500, y:    3.500, yaw_deg:  -45.0}   # 作业点：车头正对建塔处
     - name: L1_E_M
+      id: 2
       desc: L1 东侧·中
       owner: 公共
       layer: L1
@@ -101,6 +105,7 @@ red:
       y:    5.500
       work: {x:   -3.500, y:    4.750, yaw_deg:   45.0}   # 作业点：车头正对建塔处
     - name: L2_SW
+      id: 5
       desc: L2 西南角
       owner: 公共
       layer: L2
@@ -109,6 +114,7 @@ red:
       y:    4.250
       work: {x:   -6.000, y:    5.000, yaw_deg: -135.0}   # 作业点：车头正对建塔处
     - name: L2_NW
+      id: 6
       desc: L2 西北角
       owner: 公共
       layer: L2
@@ -117,6 +123,7 @@ red:
       y:    6.750
       work: {x:   -6.000, y:    6.000, yaw_deg:  135.0}   # 作业点：车头正对建塔处
     - name: L2_SE
+      id: 4
       desc: L2 东南角
       owner: 公共
       layer: L2
@@ -125,6 +132,7 @@ red:
       y:    4.250
       work: {x:   -5.000, y:    5.000, yaw_deg:  -45.0}   # 作业点：车头正对建塔处
     - name: L2_NE
+      id: 7
       desc: L2 东北角
       owner: 公共
       layer: L2
@@ -141,6 +149,7 @@ blue:
     L2: {x:   -5.500, y:   -4.600, yaw_deg: 0.0}
   spots:
     - name: L1_W_M
+      id: 3
       desc: L1 西侧·中
       owner: 公共
       layer: L1
@@ -149,6 +158,7 @@ blue:
       y:   -5.500
       work: {x:   -7.500, y:   -4.750, yaw_deg: -135.0}   # 作业点：车头正对建塔处
     - name: L1_W_N
+      id: 1
       desc: L1 西侧·北
       owner: 蓝私有
       layer: L1
@@ -157,6 +167,7 @@ blue:
       y:   -2.750
       work: {x:   -7.500, y:   -3.500, yaw_deg:  135.0}   # 作业点：车头正对建塔处
     - name: L1_E_M
+      id: 2
       desc: L1 东侧·中
       owner: 公共
       layer: L1
@@ -165,6 +176,7 @@ blue:
       y:   -5.500
       work: {x:   -3.500, y:   -4.750, yaw_deg:  -45.0}   # 作业点：车头正对建塔处
     - name: L1_E_N
+      id: 0
       desc: L1 东侧·北
       owner: 蓝私有
       layer: L1
@@ -173,6 +185,7 @@ blue:
       y:   -2.750
       work: {x:   -3.500, y:   -3.500, yaw_deg:   45.0}   # 作业点：车头正对建塔处
     - name: L2_SW
+      id: 5
       desc: L2 西南角
       owner: 公共
       layer: L2
@@ -181,6 +194,7 @@ blue:
       y:   -6.750
       work: {x:   -6.000, y:   -6.000, yaw_deg: -135.0}   # 作业点：车头正对建塔处
     - name: L2_NW
+      id: 6
       desc: L2 西北角
       owner: 公共
       layer: L2
@@ -189,6 +203,7 @@ blue:
       y:   -4.250
       work: {x:   -6.000, y:   -5.000, yaw_deg:  135.0}   # 作业点：车头正对建塔处
     - name: L2_SE
+      id: 4
       desc: L2 东南角
       owner: 公共
       layer: L2
@@ -197,6 +212,7 @@ blue:
       y:   -6.750
       work: {x:   -5.000, y:   -6.000, yaw_deg:  -45.0}   # 作业点：车头正对建塔处
     - name: L2_NE
+      id: 7
       desc: L2 东北角
       owner: 公共
       layer: L2

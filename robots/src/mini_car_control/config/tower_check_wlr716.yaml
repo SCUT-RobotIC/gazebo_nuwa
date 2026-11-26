@@ -42,6 +42,10 @@ tower_check:
     up_level_dz: 0.30
     max_scan_age: 0.6
 
+    # 同时发布 nuwa_interfaces/msg/TowerStatus 到 /tower_status
+    publish_tower_status: true
+    tower_status_topic: /tower_status
+
     # 建塔处配置默认从 mini_car_control/config/tower_spots.yaml 读；
     # 如果 rc_2027_r2_ws 里用另一份坐标表，取消下面注释并写绝对路径：
     # spots_file: /home/robot/rc_2027_r2_ws/src/mini_car_control/config/tower_spots.yaml

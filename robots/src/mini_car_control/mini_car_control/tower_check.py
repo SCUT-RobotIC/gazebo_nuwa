@@ -17,6 +17,10 @@
         没写就用参数 sigma_xy_base / sigma_xy_mid。
     adaptive_sector=False：退回固定 half_width_deg / dist_tol。
     日志里每处会显示实际用的 [±half°, tol]。
+
+发布
+    /tower_check/status  std_msgs/String（旧接口，br_mission 使用）
+    /tower_status        nuwa_interfaces/msg/TowerStatus（8 个编号的结构化状态）
 """
 
 import json
@@ -32,6 +36,11 @@ from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 import tf2_ros
+
+try:
+    from nuwa_interfaces.msg import TowerStatus
+except ImportError:  # 允许只装 mini_car_control 的旧工作空间继续跑
+    TowerStatus = None
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(os.path.dirname(
@@ -175,6 +184,9 @@ class TowerCheck(Node):
         self.declare_parameter('max_scan_age', 0.6)     # 扫描比这老就不用了
         self.declare_parameter('enabled', True)         # 给"走到定点再开"用
         self.declare_parameter('log_every', 20)
+        # 结构化状态消息；没有装 nuwa_interfaces 时自动降级为只发 String。
+        self.declare_parameter('publish_tower_status', True)
+        self.declare_parameter('tower_status_topic', '/tower_status')
         # 精度测试用：额外发一条 JSON 到 /tower_check/debug，
         # 带 low/high 各自的原始观测（seen/cnt/near/被挡距离/扇区/容差）。
         # 正常运行时关掉，不产生额外话题。
@@ -188,6 +200,22 @@ class TowerCheck(Node):
         self.geom, self.spots = self.load_spots(
             self.get_parameter('spots_file').value,
             self.get_parameter('team').value)
+        self.team_id = 1 if self.get_parameter('team').value == 'blue' else 0
+        self.spot_ids = {}
+        for s in self.spots:
+            try:
+                sid = int(s.get('id'))
+            except (TypeError, ValueError):
+                self.get_logger().warn(
+                    '建塔处 %s 没有合法 id，TowerStatus 里会保持 9'
+                    % s.get('name'))
+                continue
+            if 0 <= sid < 8:
+                self.spot_ids[s['name']] = sid
+            else:
+                self.get_logger().warn(
+                    '建塔处 %s 的 id=%d 不在 0..7，忽略'
+                    % (s.get('name'), sid))
         only = [x.strip() for x in
                 self.get_parameter('only_spots').value.split(',') if x.strip()]
         if only:
@@ -241,6 +269,20 @@ class TowerCheck(Node):
                self.get_parameter('clip_count_to_fov').value))
 
         self.pub = self.create_publisher(String, '/tower_check/status', 10)
+        self.tower_status_pub = None
+        self.tower_status_seq = 0
+        if self.get_parameter('publish_tower_status').value:
+            if TowerStatus is None:
+                self.get_logger().warn(
+                    '未找到 nuwa_interfaces，/tower_status 不发布；'
+                    '先 build nuwa_interfaces')
+            else:
+                topic = self.get_parameter('tower_status_topic').value
+                self.tower_status_pub = self.create_publisher(
+                    TowerStatus, topic, 10)
+                self.get_logger().info(
+                    'TowerStatus → %s（team=%d, 8 个 ID）'
+                    % (topic, self.team_id))
         self.debug_pub = None
         if self.get_parameter('debug_json').value:
             self.debug_pub = self.create_publisher(
@@ -402,6 +444,23 @@ class TowerCheck(Node):
 
         # ── ③ 输出 ──
         self.pub.publish(String(data=self.report(verdicts, rx, ry, rz)))
+        if self.tower_status_pub is not None:
+            states = [9] * 8
+            for name, state, _base, _mid, _kind in verdicts:
+                sid = self.spot_ids.get(name)
+                if sid is not None:
+                    states[sid] = {
+                        EMPTY: 0, BASE: 1, FULL: 2,
+                    }.get(state, 9)
+            msg = TowerStatus()
+            msg.header.stamp = (high.header.stamp if high is not None
+                                else low.header.stamp)
+            msg.header.frame_id = 'map'
+            msg.team = self.team_id
+            msg.seq = self.tower_status_seq
+            msg.state = states
+            self.tower_status_pub.publish(msg)
+            self.tower_status_seq += 1
         if self.debug_pub is not None:
             self.debug_seq += 1
             self.debug_pub.publish(String(data=json.dumps({
